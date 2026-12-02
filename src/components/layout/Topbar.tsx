@@ -2,16 +2,15 @@
 
 import { useEffect, useState, useRef } from "react"
 import { usePathname } from "next/navigation"
-import Link from "next/link"
-import Image from "next/image"
 import {
   Menu, X, Bell, AlertTriangle, Package, Wrench,
-  KeyRound, ShieldAlert, Search, ChevronRight, Mail, Ship, Radio, Wallet,
+  KeyRound, ShieldAlert, ChevronRight, Mail, Ship, Radio, Wallet,
 } from "lucide-react"
 import { mantenciones, bodega, reparaciones, contratos, clientesEquipos, importaciones, nodos, pagos } from "@/lib/store"
 import { useAlertScheduler } from "@/lib/useAlertScheduler"
 import { useCallback } from "react"
 import GlobalSearch from "./GlobalSearch"
+import { itemActivo } from "./nav-config"
 import { useAuth } from "@/lib/auth"
 
 interface Alerta {
@@ -154,6 +153,15 @@ export default function Topbar({ onMenuToggle, menuOpen }: TopbarProps) {
   const [bellOpen, setBellOpen] = useState(false)
   const [leidas, setLeidas] = useState<Set<string>>(new Set())
   const bellRef = useRef<HTMLDivElement>(null)
+  const [scrolled, setScrolled] = useState(false)
+  const actual = itemActivo(pathname)
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4)
+    onScroll()
+    window.addEventListener("scroll", onScroll, { passive: true })
+    return () => window.removeEventListener("scroll", onScroll)
+  }, [])
 
   useEffect(() => { setAlertas(buildAlertas()); setBellOpen(false) }, [pathname])
 
@@ -187,102 +195,50 @@ export default function Topbar({ onMenuToggle, menuOpen }: TopbarProps) {
   const esAdmin = user?.rol === "admin"
 
   const ahora = new Date()
-  const fechaStr = ahora.toLocaleDateString("es-CL", { weekday: "short", day: "numeric", month: "short" })
+  const fechaStr = ahora.toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" })
 
   return (
-    <header className="topbar px-4 gap-3">
+    <header className={"tbar" + (scrolled ? " scrolled" : "")}>
 
-      {/* Hamburguesa */}
+      {/* Menú (solo móvil / tablet angosto) */}
       <button
+        type="button"
         onClick={onMenuToggle}
         aria-label={menuOpen ? "Cerrar menú" : "Abrir menú"}
         aria-expanded={menuOpen}
-        className="flex items-center justify-center w-9 h-9 rounded-lg shrink-0"
-        style={{
-          background: menuOpen ? "rgba(255,255,255,0.12)" : "transparent",
-          color: menuOpen ? "#FFFFFF" : "rgba(255,255,255,0.55)",
-          transition: "background 150ms ease, color 150ms ease",
-        }}
-        onMouseEnter={e => {
-          if (!menuOpen) {
-            ;(e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.08)"
-            ;(e.currentTarget as HTMLElement).style.color = "#FFFFFF"
-          }
-        }}
-        onMouseLeave={e => {
-          if (!menuOpen) {
-            ;(e.currentTarget as HTMLElement).style.background = "transparent"
-            ;(e.currentTarget as HTMLElement).style.color = "rgba(255,255,255,0.55)"
-          }
-        }}
+        className="tb-menu"
       >
-        <div style={{ transition: "transform 250ms ease" }}>
-          {menuOpen ? <X size={18} /> : <Menu size={18} />}
-        </div>
+        {menuOpen ? <X size={19} /> : <Menu size={19} />}
       </button>
 
-      {/* Logo */}
-      <div className="flex items-center gap-2 shrink-0 select-none">
-        <Image
-          src="/logo_minserco.png?v=2"
-          alt="Minserco"
-          width={130}
-          height={44}
-          className="object-contain"
-          style={{ height: "32px", width: "auto" }}
-          priority
-          unoptimized
-        />
+      {/* Ubicación + fecha */}
+      <div className="tb-crumb">
+        <small>{(actual?.group ? actual.group + " · " : "") + fechaStr}</small>
+        <b>{actual?.label ?? "Minserco"}</b>
       </div>
 
-      {/* Separador vertical */}
-      <div className="h-6 w-px shrink-0" style={{ background: "rgba(255,255,255,0.10)" }} />
-
-      {/* Fecha */}
-      <span
-        className="text-[11px] hidden md:block shrink-0 capitalize"
-        style={{ color: "rgba(255,255,255,0.38)", fontFamily: "Fira Code, monospace" }}
-      >
-        {fechaStr}
-      </span>
+      <div className="flex-1" />
 
       {/* Búsqueda funcional */}
       <GlobalSearch />
 
-      <div className="flex-1" />
-
       {/* Campana */}
       <div className="relative shrink-0" ref={bellRef}>
         <button
+          type="button"
           onClick={() => setBellOpen(v => !v)}
           aria-label="Alertas del sistema"
-          className="relative flex items-center justify-center w-9 h-9 rounded-lg"
-          style={{ color: "rgba(255,255,255,0.55)", transition: "background 150ms, color 150ms" }}
-          onMouseEnter={e => {
-            ;(e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.08)"
-            ;(e.currentTarget as HTMLElement).style.color = "#FFFFFF"
-          }}
-          onMouseLeave={e => {
-            ;(e.currentTarget as HTMLElement).style.background = "transparent"
-            ;(e.currentTarget as HTMLElement).style.color = "rgba(255,255,255,0.55)"
-          }}
+          aria-expanded={bellOpen}
+          className="tb-ib"
         >
-          <Bell size={17} className={noLeidas > 0 ? "bell-animate" : ""} />
-          {noLeidas > 0 && (
-            <span
-              className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full border-2"
-              style={{
-                background: urgentes > 0 ? "#DC2626" : "#D97706",
-                borderColor: "var(--topbar-bg)",
-              }}
-            />
-          )}
+          <Bell size={18} className={noLeidas > 0 ? "bell-animate" : ""} />
+          {noLeidas > 0 && <span className={"tb-pip" + (urgentes > 0 ? " urg" : "")} />}
         </button>
 
         {/* Dropdown alertas */}
         {bellOpen && (
           <div
-            className="absolute right-0 mt-2 rounded-xl overflow-hidden z-50"
+            className="absolute right-0 mt-2 rounded-2xl overflow-hidden z-50 rv"
             style={{
               width: "360px",
               background: "#FFFFFF",
@@ -422,23 +378,17 @@ export default function Topbar({ onMenuToggle, menuOpen }: TopbarProps) {
         )}
       </div>
 
-      {/* Divider */}
-      <div className="h-6 w-px shrink-0" style={{ background: "rgba(255,255,255,0.10)" }} />
-
-      {/* Avatar + info */}
-      <div className="flex items-center gap-2.5 shrink-0">
+      {/* Usuario */}
+      <div className="tb-user">
         <div className="text-right hidden lg:block">
-          <p className="text-[12px] font-semibold leading-tight" style={{ color: "rgba(255,255,255,0.90)" }}>
+          <p className="text-[13px] font-bold leading-tight" style={{ color: "var(--ds-fg)" }}>
             {user?.nombre ?? "Usuario"}
           </p>
-          <p className="text-[10px] leading-tight" style={{ color: "rgba(255,255,255,0.38)", fontFamily: "Fira Code, monospace" }}>
+          <p className="text-[11.5px] leading-tight" style={{ color: "var(--ds-fg-muted)" }}>
             {esAdmin ? "Administrador" : "Técnico"}
           </p>
         </div>
-        <div className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
-          style={{ background: esAdmin ? "rgba(245,158,11,0.2)" : "rgba(139,92,246,0.2)", color: esAdmin ? "#f59e0b" : "#a78bfa" }}>
-          {user?.nombre?.charAt(0).toUpperCase() ?? "U"}
-        </div>
+        <div className="sb-av" aria-hidden="true">{user?.nombre?.charAt(0).toUpperCase() ?? "U"}</div>
       </div>
     </header>
   )

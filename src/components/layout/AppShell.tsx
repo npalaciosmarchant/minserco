@@ -37,8 +37,8 @@ function CambiarPasswordModal({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center"
-      style={{ background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)" }}>
-      <div className="w-full max-w-sm mx-4 rounded-2xl p-8 shadow-2xl"
+      style={{ background: "rgba(23,43,77,0.45)", backdropFilter: "blur(8px)" }}>
+      <div className="w-full max-w-sm mx-4 rounded-3xl p-8 shadow-2xl rv"
         style={{ background: "white" }}>
         {/* Header */}
         <div className="flex flex-col items-center mb-6">
@@ -120,8 +120,28 @@ function Guard({ children }: { children: React.ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [passwordCambiado, setPasswordCambiado] = useState(false)
 
+  const [collapsed, setCollapsed] = useState(false)
+
   const closeDrawer = useCallback(() => setDrawerOpen(false), [])
   const toggleDrawer = useCallback(() => setDrawerOpen(v => !v), [])
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed(v => {
+      const n = !v
+      try { localStorage.setItem("minserco-sb-col", n ? "1" : "0") } catch { /* sin almacenamiento */ }
+      return n
+    })
+  }, [])
+
+  // Barra lateral: recuerda la preferencia; en pantallas medianas parte compacta
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem("minserco-sb-col")
+      if (v !== null) setCollapsed(v === "1")
+      else if (window.innerWidth < 1280) setCollapsed(true)
+    } catch {
+      if (window.innerWidth < 1280) setCollapsed(true)
+    }
+  }, [])
 
   useEffect(() => {
     if (loading) return
@@ -139,14 +159,14 @@ function Guard({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#0e1a35]">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4" style={{ background: "var(--ds-bg)" }}>
         <div className="flex gap-1.5">
           {[0,1,2].map(i => (
-            <div key={i} className="w-2 h-2 rounded-full bg-amber-400"
-              style={{ animation: "pulse 1.4s cubic-bezier(0.16,1,0.3,1) infinite", animationDelay: i * 0.18 + "s" }} />
+            <div key={i} className="bounce-loader w-2.5 h-2.5 rounded-full"
+              style={{ background: "var(--ds-orange)", animationDelay: i * 0.16 + "s" }} />
           ))}
         </div>
-        <p className="text-[13px] text-white/40 tracking-wider uppercase">Cargando sistema</p>
+        <p className="text-[12px] font-bold tracking-wider uppercase" style={{ color: "var(--ds-fg-subtle)" }}>Cargando sistema</p>
       </div>
     )
   }
@@ -156,14 +176,16 @@ function Guard({ children }: { children: React.ReactNode }) {
   const debeCambiar = user.debeChangiarPassword && !passwordCambiado
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f0f4f8]">
-      <Topbar onMenuToggle={toggleDrawer} menuOpen={drawerOpen} />
-      <NavDrawer open={drawerOpen} onClose={closeDrawer} />
-      <main className="flex-1 overflow-auto" style={{ paddingTop: "60px" }}>
-        <div key={pathname} className="page-enter min-h-full">
-          {children}
-        </div>
-      </main>
+    <div className="app-shell">
+      <NavDrawer open={drawerOpen} onClose={closeDrawer} collapsed={collapsed} onToggleCollapse={toggleCollapsed} />
+      <div className="app-main">
+        <Topbar onMenuToggle={toggleDrawer} menuOpen={drawerOpen} />
+        <main className="app-content">
+          <div key={pathname} className="page-enter min-h-full">
+            {children}
+          </div>
+        </main>
+      </div>
       {debeCambiar && <CambiarPasswordModal onDone={() => setPasswordCambiado(true)} />}
     </div>
   )

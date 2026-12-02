@@ -1,79 +1,33 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
-import {
-  Wrench, Factory, Settings, Package, Ship,
-  LayoutDashboard, KeyRound, Activity, Users,
-  FileText, ClipboardList, Calendar,
-  ShieldCheck, LogOut, HardHat,
-  Building2, ChevronRight, Receipt, ClipboardCheck, Wallet,
-  FolderOpen, CalendarClock, MapPin, Gavel, Radio, ListTodo, Droplets, Clock,
-  ShoppingCart,
-} from "lucide-react"
-import { useEffect, useState } from "react"
+import { LogOut, ChevronsLeft } from "lucide-react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { mantenciones, bodega, reparaciones, contratos } from "@/lib/store"
 import { useAuth, canAccess } from "@/lib/auth"
+import { nav, adminNav, groups, TECNICO_ROUTES, type NavItem } from "./nav-config"
 
-type NavItem = {
-  href: string
-  label: string
-  icon: React.ElementType
-  group?: string
-  desc?: string
-}
-
-const nav: NavItem[] = [
-  { href: "/",            label: "Panel General",     icon: LayoutDashboard, desc: "Resumen operacional" },
-  { href: "/actividad",   label: "Actividad",          icon: Activity,        desc: "Historial de eventos" },
-  { href: "/mantencion",  label: "Mantención",   icon: Wrench,        group: "Operaciones", desc: "Preventiva y correctiva" },
-  { href: "/equipos",     label: "Equipos",            icon: Package,       group: "Operaciones", desc: "Registro de equipos" },
-  { href: "/fabricacion", label: "Fabricación",  icon: Factory,       group: "Operaciones", desc: "Proyectos de fabricación" },
-  { href: "/reparacion",  label: "Reparación",   icon: Settings,      group: "Operaciones", desc: "Equipos en reparación" },
-  { href: "/clientes",    label: "Equipos en Terreno", icon: Users,    group: "Terreno",    desc: "Equipos y garantías" },
-  { href: "/instalacion", label: "Instalación",        icon: Droplets,      group: "Terreno",    desc: "Cálculo de nebulización" },
-  { href: "/ordenes",     label: "Órdenes de Trabajo", icon: ClipboardList, group: "Terreno", desc: "OTs y seguimiento" },
-  { href: "/nodos",       label: "Nodos",              icon: Radio,         group: "Terreno", desc: "Servicio SIM de equipos" },
-  { href: "/cotizaciones",label: "Cotizaciones",      icon: FileText,  group: "Comercial",  desc: "Presupuestos y propuestas" },
-  { href: "/arriendo",    label: "Arriendo",           icon: KeyRound,  group: "Comercial",  desc: "Contratos y vencimientos" },
-  { href: "/bodega",      label: "Control Bodega",     icon: Package,   group: "Logística",  desc: "Inventario y stock" },
-  { href: "/solicitudes", label: "Solicitudes",        icon: ShoppingCart, group: "Logística", desc: "Materiales, insumos y EPP" },
-  { href: "/importacion", label: "Importación",  icon: Ship,          group: "Logística",  desc: "Despachos y estado" },
-  { href: "/calendario",  label: "Calendario",         icon: Calendar,  group: "Logística",  desc: "Planificación" },
-  { href: "/proveedores", label: "Proveedores",        icon: Building2, group: "Logística",  desc: "Gestión de proveedores" },
-  { href: "/gastos",           label: "Rendición de Gastos",  icon: Receipt,       group: "Documentos", desc: "Gastos y aprobaciones" },
-  { href: "/informes-entrega", label: "Informes de Entrega",  icon: ClipboardCheck,group: "Documentos", desc: "Entrega de equipos" },
-  { href: "/documentos",   label: "Presentación de Documentos", icon: FolderOpen,    group: "Administrativo", desc: "Documentos y presentaciones" },
-  { href: "/reuniones",    label: "Agenda de Reuniones", icon: CalendarClock, group: "Administrativo", desc: "Reuniones y actas" },
-  { href: "/visitas",      label: "Agenda de Visitas Técnicas", icon: MapPin,        group: "Administrativo", desc: "Visitas a terreno" },
-  { href: "/licitaciones", label: "Licitaciones",       icon: Gavel,         group: "Administrativo", desc: "Propuestas y adjudicaciones" },
-  { href: "/tareas",       label: "Tareas",             icon: ListTodo,      group: "Administrativo", desc: "Tareas administrativas" },
-  { href: "/pagos",        label: "Pagos",              icon: Wallet,        group: "Comercial",     desc: "Pagos y vencimientos" },
-]
-
-const TECNICO_ROUTES = ["/", "/mantencion", "/equipos", "/reparacion", "/clientes", "/ordenes", "/gastos", "/informes-entrega", "/solicitudes"]
-
-const groups = ["Operaciones", "Terreno", "Comercial", "Logística", "Documentos", "Administrativo"]
-
-const groupColors: Record<string, string> = {
-  "Operaciones": "#0369A1",
-  "Terreno":     "#059669",
-  "Comercial":   "#7C3AED",
-  "Logística":   "#D97706",
-  "Documentos":  "#059669",
-  "Administrativo": "#4F46E5",
-}
-
-interface NavDrawerProps {
+interface SidebarProps {
+  /** Cajón abierto (solo móvil/tablet angosto) */
   open: boolean
   onClose: () => void
+  /** Barra lateral compacta (solo escritorio) */
+  collapsed: boolean
+  onToggleCollapse: () => void
 }
 
-export default function NavDrawer({ open, onClose }: NavDrawerProps) {
+type Tip = { label: string; top: number; left: number } | null
+
+export default function NavDrawer({ open, onClose, collapsed, onToggleCollapse }: SidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
   const { user, logout } = useAuth()
   const [alertas, setAlertas] = useState({ stock: 0, mantencion: 0, reparacion: 0, arriendo: 0 })
+  const [ind, setInd] = useState<{ y: number; h: number } | null>(null)
+  const [tip, setTip] = useState<Tip>(null)
+  const navRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     const b = bodega.getAll()
@@ -102,8 +56,25 @@ export default function NavDrawer({ open, onClose }: NavDrawerProps) {
 
   const esAdmin = user?.rol === "admin"
   const visibleNav = nav.filter(item => esAdmin || TECNICO_ROUTES.includes(item.href) || canAccess(user, item.href))
-
   const ungrouped = visibleNav.filter(i => !i.group)
+
+  // Un solo ítem activo: el de href más específico que coincide con la ruta
+  const visibles: NavItem[] = [...visibleNav, ...(esAdmin ? adminNav : [])]
+  const activo = visibles
+    .filter(i => (i.href === "/" ? pathname === "/" : pathname.startsWith(i.href)))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href
+
+  // Indicador deslizante: se posiciona sobre el enlace activo
+  useLayoutEffect(() => {
+    function medir() {
+      const el = navRef.current?.querySelector<HTMLElement>('[data-act="1"]')
+      setInd(el ? { y: el.offsetTop, h: el.offsetHeight } : null)
+    }
+    medir()
+    const t = setTimeout(medir, 420) // tras la animación de colapso
+    window.addEventListener("resize", medir)
+    return () => { clearTimeout(t); window.removeEventListener("resize", medir) }
+  }, [activo, collapsed, esAdmin, user, open])
 
   function handleLogout() {
     logout()
@@ -111,225 +82,108 @@ export default function NavDrawer({ open, onClose }: NavDrawerProps) {
     router.push("/login")
   }
 
-  function isActive(href: string) {
-    return href === "/" ? pathname === "/" : pathname.startsWith(href)
+  function showTip(e: React.SyntheticEvent<HTMLElement>, label: string) {
+    if (!collapsed || window.innerWidth <= 900) return
+    const r = e.currentTarget.getBoundingClientRect()
+    setTip({ label, top: r.top + r.height / 2, left: r.right + 10 })
   }
 
-  const NavLink = ({ href, label, icon: Icon, desc }: NavItem) => {
-    const active = isActive(href)
-    const feat = href === "/instalacion"
+  function renderLink({ href, label, icon: Icon }: NavItem) {
+    const act = href === activo
     const badge = badges[href]
     return (
       <Link
+        key={href}
         href={href}
         onClick={onClose}
-        className="nav-drawer-item-enter flex items-center gap-3 px-3 py-2.5 rounded-lg group relative"
-        style={{
-          color: active ? "#FFFFFF" : feat ? "#ECFDF5" : "rgba(255,255,255,0.55)",
-          background: active ? "rgba(3,105,161,0.25)" : feat ? "rgba(16,185,129,0.28)" : "transparent",
-          border: active ? "1px solid rgba(3,105,161,0.30)" : feat ? "1px solid rgba(16,185,129,0.55)" : "1px solid transparent",
-          transition: "all 150ms ease",
-        }}
-        onMouseEnter={e => {
-          if (!active) {
-            ;(e.currentTarget as HTMLElement).style.background = feat ? "rgba(16,185,129,0.40)" : "rgba(255,255,255,0.06)"
-            ;(e.currentTarget as HTMLElement).style.color = feat ? "#A7F3D0" : "rgba(255,255,255,0.88)"
-            ;(e.currentTarget as HTMLElement).style.borderColor = feat ? "rgba(16,185,129,0.65)" : "rgba(255,255,255,0.06)"
-          }
-        }}
-        onMouseLeave={e => {
-          if (!active) {
-            ;(e.currentTarget as HTMLElement).style.background = feat ? "rgba(16,185,129,0.28)" : "transparent"
-            ;(e.currentTarget as HTMLElement).style.color = feat ? "#6EE7B7" : "rgba(255,255,255,0.55)"
-            ;(e.currentTarget as HTMLElement).style.borderColor = feat ? "rgba(16,185,129,0.55)" : "transparent"
-          }
-        }}
+        data-act={act ? "1" : undefined}
+        aria-current={act ? "page" : undefined}
+        className={"sb-link" + (act ? " act" : "") + (href === "/instalacion" ? " feat" : "")}
+        onMouseEnter={e => showTip(e, label)}
+        onFocus={e => showTip(e, label)}
+        onMouseLeave={() => setTip(null)}
+        onBlur={() => setTip(null)}
       >
-        {/* Left accent */}
-        {(active || feat) && (
-          <span
-            className="absolute left-0 top-1/2 -translate-y-1/2 rounded-r-full"
-            style={{ width: "3px", height: "18px", background: active ? "#0369A1" : "#10B981" }}
-          />
-        )}
-
-        {/* Icon */}
-        <div
-          className="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
-          style={{
-            background: active ? "rgba(3,105,161,0.30)" : feat ? "rgba(16,185,129,0.45)" : "rgba(255,255,255,0.06)",
-            transition: "background 150ms",
-          }}
-        >
-          <Icon size={14} strokeWidth={active || feat ? 2.2 : 1.8}
-            style={{ color: active ? "#7DD3FC" : feat ? "#34D399" : "inherit" }} />
-        </div>
-
-        {/* Text */}
-        <div className="flex-1 min-w-0">
-          <div className="text-[13px] font-medium leading-tight truncate">{label}</div>
-          {desc && (
-            <div className="text-[10px] leading-tight truncate mt-0.5"
-              style={{ color: "rgba(255,255,255,0.30)", fontFamily: "Fira Code, monospace" }}>
-              {desc}
-            </div>
-          )}
-        </div>
-
-        {/* Badge o chevron */}
-        {badge != null && badge > 0 ? (
-          <span
-            className="text-[10px] font-bold rounded-full min-w-[20px] h-5 flex items-center justify-center px-1 shrink-0"
-            style={{
-              background: active ? "rgba(220,38,38,0.35)" : "rgba(220,38,38,0.20)",
-              color: "#FCA5A5",
-              fontFamily: "Fira Code, monospace",
-            }}
-          >
-            {badge}
-          </span>
-        ) : active ? (
-          <ChevronRight size={12} style={{ color: "#7DD3FC", opacity: 0.7, flexShrink: 0 }} />
-        ) : null}
+        <Icon size={18} strokeWidth={act ? 2.2 : 1.9} />
+        <span className="lb">{label}</span>
+        {badge != null && badge > 0 && <span className="bd">{badge}</span>}
       </Link>
     )
   }
 
   return (
     <>
-      {/* Backdrop */}
-      <div
-        className={"nav-drawer-backdrop" + (open ? " open" : "")}
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      <div className={"sb-scrim" + (open ? " on" : "")} onClick={onClose} aria-hidden="true" />
 
-      {/* Drawer panel */}
-      <nav className={"nav-drawer" + (open ? " open" : "")} aria-label="Navegación principal">
-
-        {/* Ungrouped items */}
-        <div className="px-3 pt-4 pb-2 space-y-0.5">
-          {ungrouped.map(item => (
-            <NavLink key={item.href} {...item} />
-          ))}
+      <aside
+        className={"sb" + (collapsed ? " col" : "") + (open ? " open" : "")}
+        aria-label="Navegación principal"
+      >
+        <div className="sb-top">
+          <Link href="/" className="sb-logo" onClick={onClose} aria-label="Minserco — Panel General">
+            <Image src="/logo_minserco.png?v=2" alt="Minserco" width={130} height={88} unoptimized priority />
+          </Link>
+          <span className="sb-mk" aria-hidden="true">M</span>
+          <button
+            type="button"
+            className="sb-tgl"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? "Expandir menú lateral" : "Contraer menú lateral"}
+            aria-expanded={!collapsed}
+          >
+            <ChevronsLeft size={16} />
+          </button>
         </div>
 
-        {/* Grouped items */}
-        {groups.map(group => {
-          const items = visibleNav.filter(i => i.group === group)
-          if (!items.length) return null
-          const gColor = groupColors[group] ?? "#64748B"
-          return (
-            <div key={group} className="px-3 pb-2">
-              <div
-                className="flex items-center gap-2 px-2 py-2 mb-1"
-                style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}
-              >
-                <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.04)" }} />
-                <span
-                  className="text-[9px] font-bold uppercase tracking-widest px-1"
-                  style={{ color: gColor, opacity: 0.7, fontFamily: "Fira Code, monospace" }}
-                >
-                  {group}
-                </span>
-                <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.04)" }} />
+        <nav ref={navRef} className="sb-nav">
+          {ind && (
+            <span className="sb-ind" style={{ transform: `translateY(${ind.y}px)`, height: ind.h }} aria-hidden="true" />
+          )}
+
+          {ungrouped.map(renderLink)}
+
+          {groups.map(group => {
+            const items = visibleNav.filter(i => i.group === group)
+            if (!items.length) return null
+            return (
+              <div key={group}>
+                <div className="sb-gl">{group}</div>
+                {items.map(renderLink)}
               </div>
-              <div className="space-y-0.5">
-                {items.map(item => <NavLink key={item.href} {...item} />)}
-              </div>
+            )
+          })}
+
+          {esAdmin && (
+            <div>
+              <div className="sb-gl">Admin</div>
+              {adminNav.map(renderLink)}
             </div>
-          )
-        })}
+          )}
+        </nav>
 
-        {/* Admin */}
-        {esAdmin && (
-          <div className="px-3 pb-2">
-            <div
-              className="flex items-center gap-2 px-2 py-2 mb-1"
-              style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}
-            >
-              <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.04)" }} />
-              <span
-                className="text-[9px] font-bold uppercase tracking-widest px-1"
-                style={{ color: "#DC2626", opacity: 0.7, fontFamily: "Fira Code, monospace" }}
-              >
-                Admin
-              </span>
-              <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.04)" }} />
-            </div>
-            <NavLink
-              href="/admin/usuarios"
-              label="Gestión de Usuarios"
-              icon={ShieldCheck}
-              desc="Usuarios y permisos"
-            />
-            <NavLink
-              href="/admin/asistencia"
-              label="Reloj de Asistencia"
-              icon={Clock}
-              desc="Hora de ingreso e historial"
-            />
-          </div>
-        )}
-
-        {/* Spacer */}
-        <div className="flex-1" />
-
-        {/* User footer */}
         {user && (
-          <div
-            className="px-3 py-3 shrink-0"
-            style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}
-          >
-            <div
-              className="flex items-center gap-3 px-3 py-3 rounded-xl"
-              style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.06)" }}
-            >
-              {/* Avatar */}
-              <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-[13px] font-bold shrink-0"
-                style={{
-                  background: esAdmin ? "rgba(3,105,161,0.25)" : "rgba(124,58,237,0.25)",
-                  color: esAdmin ? "#7DD3FC" : "#C4B5FD",
-                  border: "1px solid " + (esAdmin ? "rgba(3,105,161,0.30)" : "rgba(124,58,237,0.30)"),
-                  fontFamily: "Fira Code, monospace",
-                }}
-              >
-                {user.nombre.charAt(0).toUpperCase()}
-              </div>
-
-              {/* Info */}
-              <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-semibold truncate" style={{ color: "rgba(255,255,255,0.90)" }}>
-                  {user.nombre}
-                </div>
-                <div className="flex items-center gap-1 text-[10px]" style={{ color: "rgba(255,255,255,0.35)", fontFamily: "Fira Code, monospace" }}>
-                  {esAdmin ? <ShieldCheck size={9} /> : <HardHat size={9} />}
-                  {esAdmin ? "ADMINISTRADOR" : "TÉCNICO"}
-                </div>
-              </div>
-
-              {/* Logout */}
-              <button
-                onClick={handleLogout}
-                title="Cerrar sesión"
-                className="w-8 h-8 flex items-center justify-center rounded-lg shrink-0"
-                style={{ color: "rgba(255,255,255,0.30)", transition: "all 150ms" }}
-                onMouseEnter={e => {
-                  ;(e.currentTarget as HTMLElement).style.background = "rgba(220,38,38,0.20)"
-                  ;(e.currentTarget as HTMLElement).style.color = "#FCA5A5"
-                }}
-                onMouseLeave={e => {
-                  ;(e.currentTarget as HTMLElement).style.background = "transparent"
-                  ;(e.currentTarget as HTMLElement).style.color = "rgba(255,255,255,0.30)"
-                }}
-              >
-                <LogOut size={14} />
-              </button>
+          <div className="sb-usr">
+            <div className="sb-av" aria-hidden="true">{user.nombre.charAt(0).toUpperCase()}</div>
+            <div className="sb-who">
+              <b>{user.nombre}</b>
+              <small>{esAdmin ? "Administrador" : "Técnico"}</small>
             </div>
+            <button type="button" className="sb-ib" onClick={handleLogout} title="Cerrar sesión" aria-label="Cerrar sesión">
+              <LogOut size={17} />
+            </button>
           </div>
         )}
-      </nav>
+      </aside>
+
+      {tip && (
+        <div
+          className="sb-tip on"
+          style={{ top: tip.top, left: tip.left, transform: "translateY(-50%)" }}
+          role="tooltip"
+        >
+          {tip.label}
+        </div>
+      )}
     </>
   )
 }

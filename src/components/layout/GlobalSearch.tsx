@@ -151,11 +151,11 @@ export default function GlobalSearch() {
   }
 
   return (
-    <div className="relative flex-1 max-w-sm hidden sm:block" ref={containerRef}>
+    <div className="tb-search" ref={containerRef}>
       <Search
-        size={13}
-        className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-        style={{ color: "rgba(255,255,255,0.30)" }}
+        size={16}
+        className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+        style={{ color: "var(--ds-fg-subtle)" }}
       />
       <input
         ref={inputRef}
@@ -165,40 +165,24 @@ export default function GlobalSearch() {
         onKeyDown={handleKeyDown}
         onFocus={() => { if (results.length > 0) setOpen(true) }}
         placeholder="Buscar... (Ctrl+K)"
-        className="w-full pl-8 pr-8 py-1.5 rounded-lg text-[13px] outline-none"
-        style={{
-          background: "rgba(255,255,255,0.07)",
-          border: "1px solid rgba(255,255,255,0.10)",
-          color: "rgba(255,255,255,0.85)",
-          transition: "background 150ms, border-color 150ms",
-        }}
-        onMouseEnter={e => {
-          ;(e.target as HTMLElement).style.background = "rgba(255,255,255,0.10)"
-          ;(e.target as HTMLElement).style.borderColor = "rgba(255,255,255,0.18)"
-        }}
-        onMouseLeave={e => {
-          if (document.activeElement !== e.target) {
-            ;(e.target as HTMLElement).style.background = "rgba(255,255,255,0.07)"
-            ;(e.target as HTMLElement).style.borderColor = "rgba(255,255,255,0.10)"
-          }
-        }}
+        aria-label="Buscar en el sistema"
       />
       {query && (
         <button
+          type="button"
           onClick={() => { setQuery(""); setOpen(false) }}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2"
-          style={{ color: "rgba(255,255,255,0.35)", transition: "color 150ms" }}
-          onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = "#FFFFFF"}
-          onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = "rgba(255,255,255,0.35)"}
+          aria-label="Limpiar búsqueda"
+          className="absolute right-3 top-1/2 -translate-y-1/2"
+          style={{ color: "var(--ds-fg-subtle)" }}
         >
-          <X size={12} />
+          <X size={14} />
         </button>
       )}
 
       {/* Dropdown de resultados */}
       {open && (
         <div
-          className="absolute left-0 right-0 top-full mt-2 rounded-xl overflow-hidden z-[60]"
+          className="absolute left-0 right-0 top-full mt-2 rounded-2xl overflow-hidden z-[60] rv"
           style={{
             background: "#FFFFFF",
             border: "1px solid var(--ds-border)",
