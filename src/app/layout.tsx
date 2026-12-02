@@ -1,12 +1,12 @@
 import type { Metadata } from "next"
-import { Fira_Code, Fira_Sans } from "next/font/google"
+import { Fira_Code, Plus_Jakarta_Sans } from "next/font/google"
 import "./globals.css"
 import AppShell from "@/components/layout/AppShell"
 
-const firaSans = Fira_Sans({
-  variable: "--font-fira-sans",
+const jakarta = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
+  weight: ["400", "500", "600", "700", "800"],
   display: "swap",
 })
 
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={firaSans.variable + " " + firaCode.variable + " h-full antialiased"}>
+    <html lang="es" className={jakarta.variable + " " + firaCode.variable + " h-full antialiased"}>
       <body className="min-h-full">
         <AppShell>{children}</AppShell>
       </body>

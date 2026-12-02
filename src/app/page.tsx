@@ -3,80 +3,109 @@
 import { useEffect, useState } from "react"
 import {
   mantenciones, proyectos, reparaciones, bodega, importaciones,
-  contratos, cotizaciones, ordenesTrabajo,
+  contratos, cotizaciones, ordenesTrabajo, gastos,
 } from "@/lib/store"
 import {
   Mantencion, Proyecto, Reparacion, ItemBodega, Importacion,
-  ContratoArriendo, Cotizacion, OrdenTrabajo,
+  ContratoArriendo, Cotizacion, OrdenTrabajo, Gasto,
 } from "@/lib/types"
 import {
   Wrench, Settings, Package, AlertTriangle, ArrowRight,
-  KeyRound, FileText, ClipboardList, Clock, TrendingUp,
-  CheckCircle2, AlertCircle, Activity, ChevronDown, ChevronRight,
+  KeyRound, FileText, ClipboardList, Activity,
+  CheckCircle2, ChevronRight,
 } from "lucide-react"
 import Link from "next/link"
 import { useAuth } from "@/lib/auth"
 import { StorageMeter } from "@/components/StorageMeter"
 import { MarcarAsistencia } from "@/components/MarcarAsistencia"
 import { SorteoTestSemanal } from "@/components/SorteoTestSemanal"
+import { CountUp, useInView } from "@/lib/useMotion"
 
-/* ── Bar Chart SVG ── */
-function BarChartSVG({ data }: { data: { label: string; value: number; color: string }[] }) {
+/* ── Tarjeta bento: entra escalonada y dispara sus animaciones al verse ── */
+function BCard({
+  className = "", href, i = 0, children,
+}: { className?: string; href?: string; i?: number; children: React.ReactNode }) {
+  const [ref, inView] = useInView<HTMLDivElement>()
+  const cls = "bc rv " + className + (inView ? " in" : "")
+  const style = { ["--i" as string]: i } as React.CSSProperties
+  if (href) {
+    return (
+      <Link href={href} className={cls} style={style}>
+        <div ref={ref}>{children}</div>
+      </Link>
+    )
+  }
+  return <div className={cls} style={style}><div ref={ref}>{children}</div></div>
+}
+
+/* ── Barras verticales (crecen al entrar) ── */
+function BarsChart({ data }: { data: { label: string; value: number; color: string }[] }) {
+  const W = 300, H = 170, padB = 26, padT = 20
   const max = Math.max(...data.map(d => d.value), 1)
-  const W = 260, H = 120, pad = 28, barW = Math.min(36, Math.floor((W - pad * 2) / data.length - 8))
-  const gap = data.length > 0 ? (W - pad * 2 - barW * data.length) / Math.max(data.length - 1, 1) : 0
+  const band = W / data.length
+  const barW = Math.min(52, band * 0.55)
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ overflow: "visible" }}>
-      {data.map((d, i) => {
-        const barH = Math.max(4, Math.round(((H - pad - 14) * d.value) / max))
-        const x = pad + i * (barW + gap)
-        const y = H - pad - barH
-        return (
-          <g key={d.label}>
-            <rect x={x} y={y} width={barW} height={barH} rx={4} fill={d.color} opacity={0.85} />
-            <text x={x + barW / 2} y={H - pad + 11} textAnchor="middle" fontSize={9} fill="var(--ds-fg-subtle)">{d.label}</text>
-            {d.value > 0 && (
-              <text x={x + barW / 2} y={y - 4} textAnchor="middle" fontSize={10} fontWeight="700" fill={d.color}
-                style={{ fontFamily: "Fira Code, monospace" }}>{d.value}</text>
-            )}
-          </g>
-        )
-      })}
-    </svg>
+    <div className="chart">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={data.map(d => d.label + ": " + d.value).join(", ")}>
+        <line className="gl" x1="0" x2={W} y1={H - padB} y2={H - padB} />
+        {data.map((d, i) => {
+          const h = Math.max(4, ((H - padB - padT) * d.value) / max)
+          const x = band * i + (band - barW) / 2
+          const y = H - padB - h
+          return (
+            <g key={d.label}>
+              <rect className="bx" style={{ ["--k" as string]: i } as React.CSSProperties}
+                x={x} y={y} width={barW} height={h} rx={9} fill={d.color}>
+                <title>{d.label}: {d.value}</title>
+              </rect>
+              <text x={x + barW / 2} y={y - 6} textAnchor="middle" style={{ fill: d.color, fontWeight: 800, fontSize: 13 }}>{d.value}</text>
+              <text x={x + barW / 2} y={H - 8} textAnchor="middle">{d.label}</text>
+            </g>
+          )
+        })}
+      </svg>
+    </div>
   )
 }
 
-/* ── Pie Chart SVG ── */
-function PieChartSVG({ data }: { data: { label: string; value: number; color: string }[] }) {
+/* ── Dona (los arcos se dibujan al entrar) ── */
+function DonutChart({ data, go }: { data: { label: string; value: number; color: string }[]; go: boolean }) {
   const total = data.reduce((s, d) => s + d.value, 0)
   if (total === 0) return null
-  const cx = 55, cy = 55, r = 40, ri = 22
-  let angle = -Math.PI / 2
-  const slices = data.filter(d => d.value > 0).map(d => {
-    const sweep = (d.value / total) * 2 * Math.PI
-    const x1 = cx + r * Math.cos(angle), y1 = cy + r * Math.sin(angle)
-    angle += sweep
-    const x2 = cx + r * Math.cos(angle), y2 = cy + r * Math.sin(angle)
-    const xi1 = cx + ri * Math.cos(angle - sweep), yi1 = cy + ri * Math.sin(angle - sweep)
-    const xi2 = cx + ri * Math.cos(angle), yi2 = cy + ri * Math.sin(angle)
-    const large = sweep > Math.PI ? 1 : 0
-    return { ...d, path: `M${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} L${xi2},${yi2} A${ri},${ri} 0 ${large},0 ${xi1},${yi1} Z` }
-  })
+  const r = 44, C = 2 * Math.PI * r
+  const vis = data.filter(d => d.value > 0)
+  const offs = vis.map((_, i) => vis.slice(0, i).reduce((s, d) => s + (d.value / total) * C, 0))
   return (
-    <div className="flex items-center gap-4">
-      <svg viewBox="0 0 110 110" style={{ width: 110, height: 110, flexShrink: 0 }}>
-        {slices.map((s, i) => <path key={i} d={s.path} fill={s.color} opacity={0.9} />)}
-        <text x={cx} y={cy + 5} textAnchor="middle" fontSize={13} fontWeight="800" fill="var(--ds-fg)"
-          style={{ fontFamily: "Fira Code, monospace" }}>{total}</text>
-      </svg>
-      <div className="flex-1 space-y-2">
-        {slices.map(d => (
-          <div key={d.label} className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <div className="w-2 h-2 rounded-full" style={{ background: d.color }} />
-              <span className="text-[12px]" style={{ color: "var(--ds-fg-muted)" }}>{d.label}</span>
-            </div>
-            <span className="text-[12px] font-bold" style={{ color: d.color, fontFamily: "Fira Code, monospace" }}>{d.value}</span>
+    <div className="flex items-center gap-5 flex-wrap">
+      <div className="relative shrink-0" style={{ width: 132, height: 132 }}>
+        <svg viewBox="0 0 120 120" style={{ width: 132, height: 132, transform: "rotate(-90deg)" }}>
+          <circle cx="60" cy="60" r={r} fill="none" stroke="var(--ds-muted)" strokeWidth="14" />
+          {vis.map((d, i) => {
+            const len = (d.value / total) * C
+            const off = offs[i]
+            return (
+              <circle key={d.label} cx="60" cy="60" r={r} fill="none" stroke={d.color} strokeWidth="14"
+                strokeDasharray={go ? `${Math.max(len - 3, 0.5)} ${C}` : `0 ${C}`}
+                strokeDashoffset={-off}
+                style={{ transition: `stroke-dasharray 900ms var(--ease-out) ${300 + i * 120}ms` }}>
+                <title>{d.label}: {d.value}</title>
+              </circle>
+            )
+          })}
+        </svg>
+        <div className="absolute inset-0 grid place-items-center text-center">
+          <div>
+            <b className="block text-[26px] font-extrabold leading-none tracking-tight"><CountUp value={total} /></b>
+            <span className="text-[11px] font-semibold" style={{ color: "var(--ds-fg-muted)" }}>total</span>
+          </div>
+        </div>
+      </div>
+      <div className="lgd flex-1" style={{ minWidth: 120 }}>
+        {data.map(d => (
+          <div key={d.label}>
+            <i className="sq" style={{ ["--t" as string]: d.color } as React.CSSProperties} />
+            {d.label}
+            <span className="v" style={{ color: d.color }}>{d.value}</span>
           </div>
         ))}
       </div>
@@ -84,72 +113,91 @@ function PieChartSVG({ data }: { data: { label: string; value: number; color: st
   )
 }
 
-/* ── Gauge ── */
-function GaugeSVG({ pct, color }: { pct: number; color: string }) {
-  const p = Math.max(0, Math.min(100, pct))
-  const angle = (p / 100) * Math.PI
-  const x2 = (50 - 35 * Math.cos(angle)).toFixed(1)
-  const y2 = (45 - 35 * Math.sin(angle)).toFixed(1)
-  const largeArc = p > 50 ? 1 : 0
-  const gId = "g" + color.replace("#","")
-  return (
-    <svg viewBox="0 0 100 50" className="w-full">
-      <defs>
-        <linearGradient id={gId} x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor={color} stopOpacity="0.6" />
-          <stop offset="100%" stopColor={color} />
-        </linearGradient>
-      </defs>
-      <path d="M 10 45 A 35 35 0 0 1 90 45" fill="none" stroke="var(--ds-muted)" strokeLinecap="round" strokeWidth="7" />
-      {p > 0 && (
-        <path d={"M 10 45 A 35 35 0 " + largeArc + " 1 " + x2 + " " + y2}
-          fill="none" stroke={"url(#" + gId + ")"} strokeLinecap="round" strokeWidth="7" />
-      )}
-      <line x1="50" y1="45" x2={x2} y2={y2} stroke="var(--ds-fg-subtle)" strokeWidth="1.5" strokeLinecap="round" />
-      <circle cx="50" cy="45" r="2.5" fill="var(--ds-fg-subtle)" />
-    </svg>
-  )
-}
+/* ── Gastos por mes (barras + línea + tooltip) ── */
+const compact = (n: number) =>
+  n >= 1_000_000 ? "$" + (n / 1_000_000).toFixed(1).replace(".", ",") + "M"
+  : n >= 1_000 ? "$" + Math.round(n / 1_000) + "K" : "$" + n
 
-/* ── Barra de progreso ── */
-function ProgressBar({ value, max, color }: { value: number; max: number; color: string }) {
-  const pct = max > 0 ? Math.round((value / max) * 100) : 0
+function GastosChart({ meses }: { meses: { key: string; label: string; total: number }[] }) {
+  const [hov, setHov] = useState<number | null>(null)
+  const W = 600, H = 250, padL = 46, padR = 12, padT = 16, padB = 30
+  const rawMax = Math.max(...meses.map(m => m.total), 1)
+  const step = Math.pow(10, Math.floor(Math.log10(rawMax)))
+  const max = Math.ceil(rawMax / step) * step
+  const band = (W - padL - padR) / meses.length
+  const barW = Math.min(58, band * 0.56)
+  const ih = H - padT - padB
+  const pts = meses.map((m, i) => ({
+    x: padL + band * i + band / 2,
+    y: padT + ih - (m.total / max) * ih,
+  }))
+  const line = pts.map((p, i) => (i ? "L" : "M") + p.x.toFixed(1) + " " + p.y.toFixed(1)).join(" ")
+  const last = meses.length - 1
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex-1 h-1.5 rounded-full" style={{ background: "var(--ds-muted)" }}>
-        <div
-          className="h-full rounded-full origin-left"
-          style={{
-            width: "100%",
-            transform: `scaleX(${pct / 100})`,
-            background: color,
-            transition: "transform 600ms cubic-bezier(0.16,1,0.3,1)",
-          }}
-        />
-      </div>
-      <span className="text-[11px] font-bold w-8 text-right shrink-0"
-        style={{ color, fontFamily: "Fira Code, monospace" }}>
-        {value}
-      </span>
+    <div className="chart" style={{ height: "auto" }}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ display: "block", height: "auto" }} role="img"
+        aria-label={"Gastos mensuales: " + meses.map(m => m.label + " " + compact(m.total)).join(", ")}>
+        {[0, 1, 2, 3].map(t => {
+          const y = padT + (ih * t) / 3
+          return (
+            <g key={t}>
+              <line className="gl" x1={padL} x2={W - padR} y1={y} y2={y} />
+              <text x={padL - 8} y={y + 4} textAnchor="end">{compact(Math.round(max - (max * t) / 3))}</text>
+            </g>
+          )
+        })}
+        {meses.map((m, i) => {
+          const h = Math.max(3, (m.total / max) * ih)
+          const x = padL + band * i + (band - barW) / 2
+          const isNow = i === last
+          return (
+            <g key={m.key}>
+              <rect className="bx" style={{ ["--k" as string]: i } as React.CSSProperties}
+                x={x} y={padT + ih - h} width={barW} height={h} rx={10}
+                fill={isNow ? "var(--ds-orange)" : hov === i ? "#B9CAEC" : "#D8E2F6"} />
+              <text x={padL + band * i + band / 2} y={H - 8} textAnchor="middle">{m.label}</text>
+            </g>
+          )
+        })}
+        <path className="ln" d={line} />
+        {pts.map((p, i) => <circle key={i} className="pt" cx={p.x} cy={p.y} r={4.5} />)}
+        {meses.map((m, i) => (
+          <rect key={m.key} className="hit" x={padL + band * i} y={0} width={band} height={H}
+            onMouseEnter={() => setHov(i)} onMouseLeave={() => setHov(null)}
+            onFocus={() => setHov(i)} onBlur={() => setHov(null)} tabIndex={0}
+            aria-label={m.label + ": " + m.total.toLocaleString("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 })} />
+        ))}
+      </svg>
+      {meses.map((m, i) => {
+        const prev = i > 0 ? meses[i - 1].total : 0
+        const d = prev > 0 ? ((m.total - prev) / prev) * 100 : null
+        return (
+          <div key={m.key} className={"ttp" + (hov === i ? " on" : "")}
+            style={{ left: (pts[i].x / W) * 100 + "%", top: (pts[i].y / H) * 100 + "%" }}>
+            <b>{m.total.toLocaleString("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 })}</b>
+            <span>{m.label}{d != null ? " · " + (d >= 0 ? "+" : "") + d.toFixed(1).replace(".", ",") + "% vs mes anterior" : ""}</span>
+          </div>
+        )
+      })}
     </div>
   )
 }
 
 /* ── Timeline ── */
-type Ev = { id: string; tipo: string; titulo: string; fecha: string; color: string }
+type Ev = { id: string; tipo: string; titulo: string; fecha: string; tone: string }
 
 function buildTimeline(
   ms: Mantencion[], ps: Proyecto[], rs: Reparacion[],
   imps: Importacion[], cots: Cotizacion[], ots: OrdenTrabajo[]
 ): Ev[] {
   return [
-    ...ms.map(m => ({ id: m.id, tipo: "MANT", titulo: m.equipo, fecha: m.creadoEn, color: "var(--ds-warning)" })),
-    ...ps.map(p => ({ id: p.id, tipo: "FABR", titulo: p.nombre, fecha: p.creadoEn, color: "#7C3AED" })),
-    ...rs.map(r => ({ id: r.id, tipo: "REP",  titulo: r.equipo, fecha: r.creadoEn, color: "#0369A1" })),
-    ...imps.map(i => ({ id: i.id, tipo: "IMP", titulo: i.descripcion.slice(0, 28), fecha: i.creadoEn, color: "#0891B2" })),
-    ...cots.map(c => ({ id: c.id, tipo: "COT", titulo: c.numero + " — " + c.cliente, fecha: c.creadoEn, color: "var(--ds-success)" })),
-    ...ots.map(o => ({ id: o.id, tipo: "OT",   titulo: o.numero + " — " + o.cliente, fecha: o.creadoEn, color: "#6366F1" })),
-  ].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 10)
+    ...ms.map(m => ({ id: m.id, tipo: "Mantención", titulo: m.equipo, fecha: m.creadoEn, tone: "tone-a" })),
+    ...ps.map(p => ({ id: p.id, tipo: "Fabricación", titulo: p.nombre, fecha: p.creadoEn, tone: "tone-o" })),
+    ...rs.map(r => ({ id: r.id, tipo: "Reparación", titulo: r.equipo, fecha: r.creadoEn, tone: "tone-b" })),
+    ...imps.map(i => ({ id: i.id, tipo: "Importación", titulo: i.descripcion.slice(0, 32), fecha: i.creadoEn, tone: "tone-b" })),
+    ...cots.map(c => ({ id: c.id, tipo: "Cotización", titulo: c.numero + " — " + c.cliente, fecha: c.creadoEn, tone: "tone-g" })),
+    ...ots.map(o => ({ id: o.id, tipo: "Orden de trabajo", titulo: o.numero + " — " + o.cliente, fecha: o.creadoEn, tone: "tone-o" })),
+  ].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 6)
 }
 
 function fFecha(iso: string) {
@@ -177,7 +225,10 @@ export default function Dashboard() {
   const [cs, setCs] = useState<ContratoArriendo[]>([])
   const [cots, setCots] = useState<Cotizacion[]>([])
   const [ots, setOts] = useState<OrdenTrabajo[]>([])
+  const [gs, setGs] = useState<Gasto[]>([])
   const [alertasAbierto, setAlertasAbierto] = useState(false)
+  const [rango, setRango] = useState<3 | 6>(6)
+  const [cargado, setCargado] = useState(false)
 
   useEffect(() => {
     setMs(mantenciones.getAll())
@@ -192,9 +243,12 @@ export default function Dashboard() {
     setCs(contratos.getAll())
     setCots(cotizaciones.getAll())
     setOts(ordenesTrabajo.getAll())
+    setGs(gastos.getAll())
+    setCargado(true)
   }, [])
 
   const hoy = new Date().toISOString().slice(0, 10)
+  const esAdmin = user?.rol === "admin"
   const primerNombre = user?.nombre?.split(" ")[0] ?? "equipo"
   const fechaHoy = new Date().toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
 
@@ -219,389 +273,344 @@ export default function Dashboard() {
       }
     }),
   ]
+  // Primero las críticas; el resto conserva su orden
+  const alertasOrdenadas = [...alertasBanner].sort((a, b) => (b.nivel === "critico" ? 1 : 0) - (a.nivel === "critico" ? 1 : 0))
+  const criticas = alertasBanner.filter(a => a.nivel === "critico").length
 
-  const repTotal = rs.length
-  const repActivo = rs.filter(r => ["diagnostico","en_reparacion","esperando_repuestos"].includes(r.estado)).length
-  const repPct = repTotal > 0 ? Math.round((repActivo / repTotal) * 100) : 0
+  const stockCritico = bs.filter(x => x.cantidad <= x.cantidadMinima)
+  // Los que tienen un mínimo definido primero, luego los de menor existencia
+  const stockOrdenado = [...stockCritico].sort((a, b) =>
+    (b.cantidadMinima > 0 ? 1 : 0) - (a.cantidadMinima > 0 ? 1 : 0) || a.cantidad - b.cantidad)
 
   const kpis = [
     {
-      href: "/mantencion", label: "Mantención", Icon: Wrench,
+      href: "/mantencion", label: "Mantención", Icon: Wrench, tone: "tone-a",
       valor: ms.filter(x => x.estado !== "completado").length,
       total: ms.length, sufijo: "pendientes",
-      color: "var(--ds-warning)", bg: "#FEF3C7",
     },
     {
-      href: "/reparacion", label: "Reparación", Icon: Settings,
+      href: "/reparacion", label: "Reparación", Icon: Settings, tone: "tone-b",
       valor: rs.filter(x => x.estado !== "entregado").length,
       total: rs.length, sufijo: "en progreso",
-      color: "#0369A1", bg: "#DBEAFE",
     },
     {
       href: "/bodega", label: "Stock crítico", Icon: Package,
-      valor: bs.filter(x => x.cantidad <= x.cantidadMinima).length,
+      tone: bs.some(x => x.cantidad === 0) ? "tone-r" : "tone-a",
+      valor: stockCritico.length,
       total: bs.length, sufijo: "ítems bajo mínimo",
-      color: bs.some(x => x.cantidad === 0) ? "var(--ds-danger)" : "var(--ds-warning)",
-      bg: bs.some(x => x.cantidad === 0) ? "#FEE2E2" : "#FEF3C7",
     },
     {
-      href: "/arriendo", label: "Arriendos", Icon: KeyRound,
+      href: "/arriendo", label: "Arriendos", Icon: KeyRound, tone: "tone-o",
       valor: cs.filter(c => c.estado === "activo").length,
       total: cs.length, sufijo: arriendosAlerta.length > 0 ? arriendosAlerta.length + " alertas" : "activos",
-      color: "#7C3AED", bg: "#EDE9FE",
     },
     {
-      href: "/ordenes", label: "Órdenes de Trabajo", Icon: ClipboardList,
+      href: "/ordenes", label: "Órdenes de trabajo", Icon: ClipboardList, tone: "tone-b",
       valor: ots.filter(o => o.estado !== "completada" && o.estado !== "cancelada").length,
       total: ots.length, sufijo: "en curso",
-      color: "#6366F1", bg: "#EEF2FF",
-    },
-    {
-      href: "/cotizaciones", label: "Cotizaciones", Icon: FileText,
-      valor: fCLP(cots.filter(c => c.estado === "aceptada").reduce((s, c) => s + c.total, 0)),
-      total: null, sufijo: "en cotiz. aceptadas",
-      color: "var(--ds-success)", bg: "#D1FAE5", str: true,
     },
   ]
+  const cotAceptadas = cots.filter(c => c.estado === "aceptada").reduce((s, c) => s + c.total, 0)
 
   const timeline = buildTimeline(ms, ps, rs, imps, cots, ots)
 
   const mantencionStats = [
-    { label: "Pendiente",  value: ms.filter(m => m.estado === "pendiente").length,  color: "var(--ds-warning)" },
-    { label: "En proceso", value: ms.filter(m => m.estado === "en_proceso").length, color: "#0369A1" },
-    { label: "Completado", value: ms.filter(m => m.estado === "completado").length, color: "var(--ds-success)" },
+    { label: "Pendiente",  value: ms.filter(m => m.estado === "pendiente").length,  color: "#F59E0B" },
+    { label: "En proceso", value: ms.filter(m => m.estado === "en_proceso").length, color: "#3B82F6" },
+    { label: "Completado", value: ms.filter(m => m.estado === "completado").length, color: "#10B981" },
   ]
   const totalMant = mantencionStats.reduce((s, r) => s + r.value, 0)
 
   const otStats = [
-    { label: "Pendiente",   value: ots.filter(o => o.estado === "pendiente").length,   color: "var(--ds-warning)" },
-    { label: "En curso",    value: ots.filter(o => o.estado === "en_curso").length,     color: "#0369A1" },
-    { label: "Completada",  value: ots.filter(o => o.estado === "completada").length,   color: "var(--ds-success)" },
-    { label: "Cancelada",   value: ots.filter(o => o.estado === "cancelada").length,    color: "var(--ds-danger)" },
+    { label: "Pendiente",  value: ots.filter(o => o.estado === "pendiente").length, color: "#F59E0B" },
+    { label: "En curso",   value: ots.filter(o => o.estado === "en_curso").length,  color: "#3B82F6" },
+    { label: "Completada", value: ots.filter(o => o.estado === "completada").length, color: "#10B981" },
+    { label: "Cancelada",  value: ots.filter(o => o.estado === "cancelada").length, color: "#EF4444" },
   ]
   const totalOT = otStats.reduce((s, r) => s + r.value, 0)
 
   const repPieData = [
-    { label: "Recibido",  value: rs.filter(r => r.estado === "recibido").length,       color: "#F59E0B" },
-    { label: "Reparando", value: rs.filter(r => r.estado === "en_reparacion").length,  color: "#0369A1" },
-    { label: "Listo",     value: rs.filter(r => r.estado === "listo").length,          color: "#059669" },
-    { label: "Entregado", value: rs.filter(r => r.estado === "entregado").length,      color: "#94A3B8" },
+    { label: "Recibido",  value: rs.filter(r => r.estado === "recibido").length,      color: "#F59E0B" },
+    { label: "Reparando", value: rs.filter(r => r.estado === "en_reparacion").length, color: "#3B82F6" },
+    { label: "Listo",     value: rs.filter(r => r.estado === "listo").length,         color: "#10B981" },
+    { label: "Entregado", value: rs.filter(r => r.estado === "entregado").length,     color: "#94A3B8" },
   ].filter(d => d.value > 0)
 
+  // Avance operacional (mantenciones + reparaciones + órdenes, sin canceladas)
+  const hechas = ms.filter(m => m.estado === "completado").length
+    + rs.filter(r => r.estado === "entregado").length
+    + ots.filter(o => o.estado === "completada").length
+  const pendientes = ms.filter(m => m.estado === "pendiente").length
+    + rs.filter(r => r.estado === "recibido").length
+    + ots.filter(o => o.estado === "pendiente").length
+  const totalAvance = ms.length + rs.length + ots.filter(o => o.estado !== "cancelada").length
+  const enCurso = Math.max(totalAvance - hechas - pendientes, 0)
+  const pctAvance = totalAvance > 0 ? Math.round((hechas / totalAvance) * 100) : 0
+  const RING_C = 2 * Math.PI * 70
+
+  const progreso = [
+    { label: "Mantenciones", hecho: ms.filter(m => m.estado === "completado").length, total: ms.length, tone: "tone-a" },
+    { label: "Reparaciones entregadas", hecho: rs.filter(r => r.estado === "entregado").length, total: rs.length, tone: "tone-b" },
+    { label: "Órdenes completadas", hecho: ots.filter(o => o.estado === "completada").length, total: ots.filter(o => o.estado !== "cancelada").length, tone: "tone-g" },
+  ]
+
+  // Gastos (CLP) por mes — solo administradores
+  const mesesGasto = (() => {
+    const out: { key: string; label: string; total: number }[] = []
+    const base = new Date()
+    for (let k = rango - 1; k >= 0; k--) {
+      const d = new Date(base.getFullYear(), base.getMonth() - k, 1)
+      const key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0")
+      const lab = d.toLocaleDateString("es-CL", { month: "short" }).replace(".", "")
+      const total = gs.filter(g => g.moneda === "CLP" && g.fecha?.slice(0, 7) === key).reduce((s, g) => s + g.monto, 0)
+      out.push({ key, label: lab.charAt(0).toUpperCase() + lab.slice(1), total })
+    }
+    return out
+  })()
+  const gastoMes = mesesGasto[mesesGasto.length - 1]?.total ?? 0
+  const hayGastos = gs.some(g => g.moneda === "CLP")
+
+  const [refRep, repIn] = useInView<HTMLDivElement>()
+
   return (
-    <div className="px-6 pb-8 pt-6 space-y-6 stagger-children max-w-[1600px] mx-auto">
+    <div className="px-6 pb-10 pt-3">
+      <div className="bento">
 
-      {/* ── Bienvenida ── */}
-      <div
-        className="ds-card p-6 flex items-center justify-between gap-4"
-        style={{
-          background: "linear-gradient(135deg, var(--ds-primary) 0%, var(--ds-secondary) 100%)",
-          border: "none",
-        }}
-      >
-        <div>
-          <p
-            className="text-[11px] uppercase tracking-widest font-medium mb-1 capitalize"
-            style={{ color: "rgba(255,255,255,0.45)", fontFamily: "Fira Code, monospace" }}
-          >
-            {fechaHoy}
-          </p>
-          <h2 className="text-2xl font-bold text-white leading-tight">
-            {saludo()}, {primerNombre}
-          </h2>
-          <p className="text-[13px] mt-1" style={{ color: "rgba(255,255,255,0.55)" }}>
-            Resumen operacional del sistema Minserco.
-          </p>
-        </div>
-        <div className="hidden sm:flex items-center gap-6">
-          <div className="text-center">
-            <div className="text-3xl font-bold text-white" style={{ fontFamily: "Fira Code, monospace" }}>
-              {ms.filter(x => x.estado === "completado").length + rs.filter(x => x.estado === "entregado").length}
-            </div>
-            <div className="text-[11px] mt-0.5" style={{ color: "rgba(255,255,255,0.45)" }}>Completados</div>
+        {/* ── Bienvenida ── */}
+        <div className="bc bc-hero c8 rv" style={{ ["--i" as string]: 0 } as React.CSSProperties}>
+          <svg className="dots" viewBox="0 0 300 230" aria-hidden="true">
+            {Array.from({ length: 7 }).flatMap((_, r) => Array.from({ length: 10 }).map((__, c) => (
+              <circle key={r + "-" + c} cx={20 + c * 30} cy={14 + r * 30} r={Math.max(0.6, 3.2 - (9 - c) * 0.3 - r * 0.18)} fill="var(--ds-orange)" opacity={0.55} />
+            )))}
+          </svg>
+          <div className="relative">
+            <p className="text-[12px] font-bold first-letter:uppercase" style={{ color: "var(--ds-orange-ink)" }}>{fechaHoy}</p>
+            <h2 className="mt-2">{saludo()}, {primerNombre}</h2>
+            <p>Resumen operacional del sistema Minserco: lo que está en marcha y lo que necesita tu atención.</p>
           </div>
-          <div className="h-10 w-px" style={{ background: "rgba(255,255,255,0.15)" }} />
-          <div className="text-center">
-            <div className="text-3xl font-bold" style={{ color: "#7DD3FC", fontFamily: "Fira Code, monospace" }}>
-              {ms.filter(x => x.estado !== "completado").length + rs.filter(x => x.estado !== "entregado").length}
-            </div>
-            <div className="text-[11px] mt-0.5" style={{ color: "rgba(255,255,255,0.45)" }}>En progreso</div>
-          </div>
-          <div className="h-10 w-px" style={{ background: "rgba(255,255,255,0.15)" }} />
-          <div className="text-center">
-            <div className="text-3xl font-bold" style={{ color: alertasBanner.length > 0 ? "#FCA5A5" : "#6EE7B7", fontFamily: "Fira Code, monospace" }}>
-              {alertasBanner.length}
-            </div>
-            <div className="text-[11px] mt-0.5" style={{ color: "rgba(255,255,255,0.45)" }}>Alertas</div>
+          <div className="chips">
+            <span className="chip tone-g"><span className="d"><CheckCircle2 size={13} /></span>
+              <CountUp value={ms.filter(x => x.estado === "completado").length + rs.filter(x => x.estado === "entregado").length} /> completados</span>
+            <span className="chip tone-b"><span className="d"><Activity size={13} /></span>
+              <CountUp value={ms.filter(x => x.estado !== "completado").length + rs.filter(x => x.estado !== "entregado").length} /> en progreso</span>
+            <span className={"chip " + (alertasBanner.length > 0 ? "tone-r" : "tone-g")}><span className="d"><AlertTriangle size={13} /></span>
+              <CountUp value={alertasBanner.length} /> alertas</span>
           </div>
         </div>
-      </div>
 
-      {/* ── Marcación de asistencia ── */}
-      <MarcarAsistencia />
-
-      {/* ── Sorteo semanal test de alcohol y drogas ── */}
-      <SorteoTestSemanal />
-
-      {/* ── Almacenamiento ── */}
-      <StorageMeter />
-
-      {/* ── Alertas ── */}
-      {alertasBanner.length > 0 && (
-        <div
-          className="ds-card p-4"
-          style={{
-            border: "1px solid rgba(220,38,38,0.20)",
-            background: "rgba(220,38,38,0.03)",
-          }}
-        >
-          <button
-            onClick={() => setAlertasAbierto(v => !v)}
-            className="flex items-center gap-2 w-full text-left"
-            style={{ color: "var(--ds-danger)" }}
-          >
-            {alertasAbierto ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-            <AlertTriangle size={15} style={{ color: "var(--ds-danger)" }} />
-            <span className="text-[13px] font-semibold" style={{ color: "var(--ds-danger)" }}>
-              {alertasBanner.filter(a => a.nivel === "critico").length > 0
-                ? alertasBanner.filter(a => a.nivel === "critico").length + " crítica" + (alertasBanner.filter(a => a.nivel === "critico").length > 1 ? "s" : "") + " · "
-                : ""
-              }
-              {alertasBanner.length} alerta{alertasBanner.length > 1 ? "s" : ""} requieren atención
-            </span>
-            <span className="ml-auto text-[12px] font-medium" style={{ opacity: 0.75 }}>
-              {alertasAbierto ? "Ocultar" : "Ver detalle"}
-            </span>
-          </button>
-          {alertasAbierto && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 mt-3">
-            {alertasBanner.map((a, i) => (
-              <Link
-                key={i}
-                href={a.href}
-                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg group"
-                style={{
-                  background: a.nivel === "critico" ? "rgba(220,38,38,0.06)" : "rgba(217,119,6,0.06)",
-                  border: "1px solid " + (a.nivel === "critico" ? "rgba(220,38,38,0.15)" : "rgba(217,119,6,0.15)"),
-                  transition: "background 150ms",
-                }}
-                onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = a.nivel === "critico" ? "rgba(220,38,38,0.10)" : "rgba(217,119,6,0.10)"}
-                onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = a.nivel === "critico" ? "rgba(220,38,38,0.06)" : "rgba(217,119,6,0.06)"}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <div
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ background: a.nivel === "critico" ? "var(--ds-danger)" : "var(--ds-warning)" }}
-                  />
-                  <span className="text-[12px] truncate" style={{ color: a.nivel === "critico" ? "#DC2626" : "#B45309" }}>
-                    {a.msg}
-                  </span>
-                </div>
-                <ArrowRight size={11} className="shrink-0 opacity-0 group-hover:opacity-100" style={{ color: "var(--ds-fg-subtle)", transition: "opacity 150ms" }} />
-              </Link>
-            ))}
+        {/* ── Avance operacional (anillo) ── */}
+        <BCard className="c4" i={1}>
+          <div className="bc-h"><div><h3>Avance operacional</h3><small>Mantención, reparación y órdenes</small></div></div>
+          <div className="rng" role="img" aria-label={"Avance operacional: " + pctAvance + "% completado"}>
+            <svg viewBox="0 0 176 176">
+              <circle className="bgc" cx="88" cy="88" r="70" />
+              <circle className="fgc" cx="88" cy="88" r="70" stroke="var(--ds-success)"
+                style={{ ["--c" as string]: RING_C, ["--o" as string]: RING_C * (1 - pctAvance / 100) } as React.CSSProperties} />
+            </svg>
+            <div className="mid"><b><CountUp value={pctAvance} format={n => Math.round(n) + "%"} /></b><span>completado</span></div>
           </div>
-          )}
+          <div className="lgd">
+            <div className="tone-g"><i className="sq" />Completado<span className="v">{hechas}</span></div>
+            <div className="tone-b"><i className="sq" />En curso<span className="v">{enCurso}</span></div>
+            <div className="tone-a"><i className="sq" />Pendiente<span className="v">{pendientes}</span></div>
+          </div>
+        </BCard>
+
+        {/* ── Asistencia, test semanal y almacenamiento (componentes originales) ── */}
+        <div className="c12 stackg">
+          <MarcarAsistencia />
+          <SorteoTestSemanal />
         </div>
-      )}
 
-      {/* ── KPI Cards ── */}
-      <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-        {kpis.map(({ href, label, valor, sufijo, Icon, color, bg, str, total }) => (
-          <Link key={href + label} href={href} className="block">
-            <div className="ds-card ds-card-interactive p-5 h-full relative overflow-hidden cursor-pointer">
-              {/* Icon badge */}
-              <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center mb-3"
-                style={{ background: bg }}
-              >
-                <Icon size={16} style={{ color }} />
-              </div>
-
-              {/* Value */}
-              {str
-                ? <div className="text-[15px] font-bold leading-none mb-1 truncate" style={{ color: "var(--ds-fg)", fontFamily: "Fira Code, monospace" }}>{valor as string}</div>
-                : <div className="text-3xl font-black leading-none mb-1" style={{ color, fontFamily: "Fira Code, monospace" }}>{valor as number}</div>
-              }
-
-              {/* Label */}
-              <div className="text-[11px] font-semibold mb-0.5" style={{ color: "var(--ds-fg)" }}>{label}</div>
-              <div className="text-[10px]" style={{ color: "var(--ds-fg-subtle)" }}>{sufijo}</div>
-
-              {/* Bottom accent bar */}
-              <div
-                className="absolute bottom-0 left-0 right-0 h-[3px]"
-                style={{ background: "linear-gradient(90deg, " + color + "60, " + color + "10)" }}
-              />
+        {/* ── KPIs ── */}
+        {kpis.map(({ href, label, Icon, tone, valor, total, sufijo }, i) => (
+          <BCard key={href} href={href} className={"c2 kpi " + tone} i={i + 2}>
+            <div className="kpi-top">
+              <span className="kic"><Icon size={19} /></span>
+              <span className="tg">{total} total</span>
             </div>
-          </Link>
+            <div className="kpi-lab">{label}</div>
+            <div className="kpi-val">
+              {cargado ? <CountUp value={valor} /> : <span className="skeleton" style={{ display: "inline-block", width: 56, height: 32 }} />}
+            </div>
+            <div className="kpi-sub">{sufijo}</div>
+            <div className="pbar"><b style={{ ["--p" as string]: total > 0 ? Math.min(valor / total, 1) : 0 } as React.CSSProperties} /></div>
+          </BCard>
         ))}
-      </section>
-
-      {/* ── Middle row: gráficos ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-
-        {/* Mantenciones — bar chart */}
-        <div className="ds-card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: "#FEF3C7" }}>
-                <Wrench size={13} style={{ color: "var(--ds-warning)" }} />
-              </div>
-              <span className="text-[13px] font-semibold" style={{ color: "var(--ds-fg)" }}>Mantenciones</span>
-            </div>
-            <span className="text-[11px] font-bold" style={{ color: "var(--ds-fg-subtle)", fontFamily: "Fira Code, monospace" }}>
-              {totalMant} total
-            </span>
+        <BCard href="/cotizaciones" className="c2 kpi tone-g" i={7}>
+          <div className="kpi-top">
+            <span className="kic"><FileText size={19} /></span>
+            <span className="tg">{cots.length} total</span>
           </div>
-          {totalMant === 0 ? (
-            <div className="py-8 text-center">
-              <CheckCircle2 size={24} className="mx-auto mb-2" style={{ color: "var(--ds-fg-subtle)", opacity: 0.3 }} />
-              <p className="text-[12px]" style={{ color: "var(--ds-fg-subtle)" }}>Sin mantenciones registradas</p>
-            </div>
-          ) : (
-            <BarChartSVG data={mantencionStats} />
-          )}
-        </div>
-
-        {/* Reparaciones — pie chart */}
-        <div className="ds-card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: "#DBEAFE" }}>
-                <Settings size={13} style={{ color: "#0369A1" }} />
-              </div>
-              <span className="text-[13px] font-semibold" style={{ color: "var(--ds-fg)" }}>Reparaciones</span>
-            </div>
-            <span className="text-[11px] font-bold" style={{ color: "var(--ds-fg-subtle)", fontFamily: "Fira Code, monospace" }}>
-              {rs.length} total
-            </span>
+          <div className="kpi-lab">Cotizaciones</div>
+          <div className="kpi-val sm">
+            {cargado ? <CountUp value={cotAceptadas} format={n => fCLP(Math.round(n))} /> : <span className="skeleton" style={{ display: "inline-block", width: 96, height: 26 }} />}
           </div>
-          {rs.length === 0 ? (
-            <div className="py-8 text-center">
-              <Settings size={24} className="mx-auto mb-2" style={{ color: "var(--ds-fg-subtle)", opacity: 0.3 }} />
-              <p className="text-[12px]" style={{ color: "var(--ds-fg-subtle)" }}>Sin reparaciones registradas</p>
-            </div>
-          ) : (
-            <PieChartSVG data={repPieData} />
-          )}
-        </div>
+          <div className="kpi-sub">en cotiz. aceptadas</div>
+          <div className="pbar"><b style={{ ["--p" as string]: cots.length > 0 ? cots.filter(c => c.estado === "aceptada").length / cots.length : 0 } as React.CSSProperties} /></div>
+        </BCard>
 
-        {/* OTs — bar chart */}
-        <div className="ds-card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: "#EEF2FF" }}>
-                <ClipboardList size={13} style={{ color: "#6366F1" }} />
+        {/* ── Gastos por mes (solo admin) + avance por módulo ── */}
+        {esAdmin && (
+          <BCard className="c7" i={8}>
+            <div className="bc-h">
+              <div>
+                <h3>Gastos por mes</h3>
+                <small>
+                  {hayGastos ? (
+                    <>Este mes: {fCLP(gastoMes)}
+                    </>
+                  ) : "Aún no hay gastos registrados"}
+                </small>
               </div>
-              <span className="text-[13px] font-semibold" style={{ color: "var(--ds-fg)" }}>Órdenes de Trabajo</span>
-            </div>
-            <span className="text-[11px] font-bold" style={{ color: "var(--ds-fg-subtle)", fontFamily: "Fira Code, monospace" }}>
-              {totalOT} total
-            </span>
-          </div>
-          {totalOT === 0 ? (
-            <div className="py-8 text-center">
-              <AlertCircle size={24} className="mx-auto mb-2" style={{ color: "var(--ds-fg-subtle)", opacity: 0.3 }} />
-              <p className="text-[12px]" style={{ color: "var(--ds-fg-subtle)" }}>Sin órdenes registradas</p>
-            </div>
-          ) : (
-            <BarChartSVG data={otStats} />
-          )}
-        </div>
-
-      </div>
-
-      {/* ── Bottom row: timeline + stock ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-
-        {/* Actividad reciente (span 2) */}
-        {timeline.length > 0 && (
-          <div className="ds-card p-5 lg:col-span-2">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: "var(--ds-muted)" }}>
-                <Activity size={13} style={{ color: "var(--ds-fg-muted)" }} />
+              <div className="seg" role="group" aria-label="Rango de meses">
+                {([3, 6] as const).map(n => (
+                  <button key={n} type="button" className={rango === n ? "on" : ""} aria-pressed={rango === n}
+                    onClick={e => { e.preventDefault(); setRango(n) }}>{n} meses</button>
+                ))}
               </div>
-              <span className="text-[13px] font-semibold" style={{ color: "var(--ds-fg)" }}>Actividad Reciente</span>
-              <span className="text-[11px]" style={{ color: "var(--ds-fg-subtle)" }}>· últimos registros</span>
             </div>
-            <div className="space-y-0.5">
-              {timeline.map((ev, i) => (
-                <div
-                  key={ev.id + i}
-                  className="flex items-center gap-3 px-2 py-2 rounded-lg group"
-                  style={{ transition: "background 150ms" }}
-                  onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = "var(--ds-muted)"}
-                  onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = "transparent"}
-                >
-                  <div className="w-2 h-2 rounded-full shrink-0" style={{ background: ev.color }} />
-                  <span
-                    className="text-[9px] font-bold uppercase tracking-widest shrink-0 w-10"
-                    style={{ color: ev.color, fontFamily: "Fira Code, monospace" }}
-                  >
-                    {ev.tipo}
-                  </span>
-                  <span className="text-[13px] flex-1 truncate" style={{ color: "var(--ds-fg)" }}>{ev.titulo}</span>
-                  <span className="text-[11px] shrink-0" style={{ color: "var(--ds-fg-subtle)", fontFamily: "Fira Code, monospace" }}>
-                    {fFecha(ev.fecha)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+            <GastosChart meses={mesesGasto} />
+          </BCard>
         )}
 
-        {/* Stock crítico */}
-        <div className="ds-card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: "#FEF3C7" }}>
-                <Package size={13} style={{ color: "var(--ds-warning)" }} />
-              </div>
-              <span className="text-[13px] font-semibold" style={{ color: "var(--ds-fg)" }}>Stock Crítico</span>
-            </div>
-            <Link href="/bodega">
-              <span className="text-[11px]" style={{ color: "var(--ds-accent)", fontFamily: "Fira Code, monospace" }}>
-                Ver bodega →
-              </span>
-            </Link>
+        <BCard className={esAdmin ? "c5" : "c12"} i={9}>
+          <div className="bc-h"><div><h3>Avance por módulo</h3><small>Lo finalizado sobre el total</small></div></div>
+          <div className="stackg">
+            {progreso.map(p => {
+              const pct = p.total > 0 ? p.hecho / p.total : 0
+              return (
+                <div key={p.label} className={"prow " + p.tone}>
+                  <div className="t">{p.label}<span>{p.hecho} de {p.total} · {Math.round(pct * 100)}%</span></div>
+                  <div className="pbar"><b style={{ ["--p" as string]: pct } as React.CSSProperties} /></div>
+                </div>
+              )
+            })}
           </div>
-          {bs.filter(i => i.cantidad <= i.cantidadMinima).length === 0 ? (
-            <div className="py-8 text-center">
-              <CheckCircle2 size={24} className="mx-auto mb-2" style={{ color: "var(--ds-success)", opacity: 0.5 }} />
-              <p className="text-[12px]" style={{ color: "var(--ds-fg-subtle)" }}>Stock en niveles normales</p>
+        </BCard>
+
+        {/* ── Gráficos por módulo ── */}
+        <BCard className="c4" i={10}>
+          <div className="bc-h">
+            <div className="flex items-center gap-3">
+              <span className="kic tone-a" style={{ width: 36, height: 36, flexBasis: 36 }}><Wrench size={16} /></span>
+              <div><h3>Mantenciones</h3><small>{totalMant} registradas</small></div>
+            </div>
+          </div>
+          {totalMant === 0
+            ? <p className="py-8 text-center text-[13px]" style={{ color: "var(--ds-fg-subtle)" }}>Sin mantenciones registradas</p>
+            : <BarsChart data={mantencionStats} />}
+        </BCard>
+
+        <div className="bc rv c4" ref={refRep} style={{ ["--i" as string]: 11 } as React.CSSProperties}>
+          <div className="bc-h">
+            <div className="flex items-center gap-3">
+              <span className="kic tone-b" style={{ width: 36, height: 36, flexBasis: 36 }}><Settings size={16} /></span>
+              <div><h3>Reparaciones</h3><small>{rs.length} registradas</small></div>
+            </div>
+          </div>
+          {rs.length === 0
+            ? <p className="py-8 text-center text-[13px]" style={{ color: "var(--ds-fg-subtle)" }}>Sin reparaciones registradas</p>
+            : <DonutChart data={repPieData} go={repIn} />}
+        </div>
+
+        <BCard className="c4" i={12}>
+          <div className="bc-h">
+            <div className="flex items-center gap-3">
+              <span className="kic tone-o" style={{ width: 36, height: 36, flexBasis: 36 }}><ClipboardList size={16} /></span>
+              <div><h3>Órdenes de trabajo</h3><small>{totalOT} registradas</small></div>
+            </div>
+          </div>
+          {totalOT === 0
+            ? <p className="py-8 text-center text-[13px]" style={{ color: "var(--ds-fg-subtle)" }}>Sin órdenes registradas</p>
+            : <BarsChart data={otStats} />}
+        </BCard>
+
+        {/* ── Alertas ── */}
+        <BCard className="c4" i={13}>
+          <div className="bc-h">
+            <div>
+              <h3>Alertas</h3>
+              <small>{alertasBanner.length === 0 ? "Todo en orden" : (criticas > 0 ? criticas + " crítica" + (criticas > 1 ? "s" : "") + " · " : "") + alertasBanner.length + " requieren atención"}</small>
+            </div>
+          </div>
+          {alertasBanner.length === 0 ? (
+            <div className="py-6 text-center">
+              <CheckCircle2 size={26} className="mx-auto mb-2" style={{ color: "var(--ds-success)" }} />
+              <p className="text-[13px]" style={{ color: "var(--ds-fg-muted)" }}>Sin alertas activas</p>
             </div>
           ) : (
-            <div className="space-y-2">
-              {bs.filter(i => i.cantidad <= i.cantidadMinima).slice(0, 6).map(item => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between px-3 py-2 rounded-lg"
-                  style={{
-                    background: item.cantidad === 0 ? "rgba(220,38,38,0.04)" : "rgba(217,119,6,0.04)",
-                    border: "1px solid " + (item.cantidad === 0 ? "rgba(220,38,38,0.12)" : "rgba(217,119,6,0.12)"),
-                  }}
-                >
-                  <div className="min-w-0">
-                    <div className="text-[12px] font-medium truncate" style={{ color: "var(--ds-fg)" }}>{item.nombre}</div>
-                    <div className="text-[10px]" style={{ color: "var(--ds-fg-subtle)", fontFamily: "Fira Code, monospace" }}>
-                      mín: {item.cantidadMinima} {item.unidad}
-                    </div>
-                  </div>
-                  <span
-                    className="text-[12px] font-bold shrink-0 ml-2"
-                    style={{
-                      color: item.cantidad === 0 ? "var(--ds-danger)" : "var(--ds-warning)",
-                      fontFamily: "Fira Code, monospace",
-                    }}
-                  >
-                    {item.cantidad} {item.unidad}
-                  </span>
+            <>
+              <div>
+                {(alertasAbierto ? alertasOrdenadas : alertasOrdenadas.slice(0, 4)).map((a, i) => (
+                  <Link key={i} href={a.href} className={"al " + (a.nivel === "critico" ? "tone-r" : "tone-a")}>
+                    <span className="kic"><AlertTriangle size={16} /></span>
+                    <div className="min-w-0"><b className="line-clamp-2">{a.msg}</b></div>
+                    <ArrowRight size={15} className="go" />
+                  </Link>
+                ))}
+              </div>
+              {alertasOrdenadas.length > 4 && (
+                <button type="button" onClick={() => setAlertasAbierto(v => !v)}
+                  className="mt-3 flex w-full items-center justify-center gap-1 rounded-xl py-2 text-[12.5px] font-bold"
+                  style={{ background: "var(--ds-bg)", color: "var(--ds-navy)" }}>
+                  {alertasAbierto ? "Ver menos" : "Ver todas (" + alertasOrdenadas.length + ")"}
+                  <ChevronRight size={14} style={{ transform: alertasAbierto ? "rotate(-90deg)" : "rotate(90deg)", transition: "transform 250ms" }} />
+                </button>
+              )}
+            </>
+          )}
+        </BCard>
+
+        {/* ── Actividad reciente ── */}
+        <BCard className="c4" i={14}>
+          <div className="bc-h"><div><h3>Actividad reciente</h3><small>Últimos registros</small></div></div>
+          {timeline.length === 0 ? (
+            <p className="py-6 text-center text-[13px]" style={{ color: "var(--ds-fg-subtle)" }}>Sin actividad todavía</p>
+          ) : (
+            <div className="tl">
+              {timeline.map((ev, i) => (
+                <div key={ev.id + i} className={"it " + ev.tone}>
+                  <b className="truncate">{ev.titulo}</b>
+                  <small>{ev.tipo} · {fFecha(ev.fecha)}</small>
                 </div>
               ))}
             </div>
           )}
+        </BCard>
+
+        {/* ── Stock crítico ── */}
+        <BCard className="c4" i={15}>
+          <div className="bc-h">
+            <div><h3>Stock crítico</h3><small>{stockCritico.length} ítems bajo el mínimo</small></div>
+            <Link href="/bodega" className="text-[12.5px] font-bold" style={{ color: "var(--ds-navy)" }}>Ver bodega →</Link>
+          </div>
+          {stockOrdenado.length === 0 ? (
+            <div className="py-6 text-center">
+              <CheckCircle2 size={26} className="mx-auto mb-2" style={{ color: "var(--ds-success)" }} />
+              <p className="text-[13px]" style={{ color: "var(--ds-fg-muted)" }}>Stock en niveles normales</p>
+            </div>
+          ) : (
+            <div>
+              {stockOrdenado.slice(0, 5).map(item => (
+                <div key={item.id} className={"al " + (item.cantidad === 0 ? "tone-r" : "tone-a")} style={{ cursor: "default" }}>
+                  <span className="kic"><Package size={16} /></span>
+                  <div className="min-w-0 flex-1">
+                    <b className="truncate">{item.nombre}</b>
+                    <small>mín: {item.cantidadMinima} {item.unidad}</small>
+                  </div>
+                  <span className="tg">{item.cantidad} {item.unidad}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </BCard>
+
+        {/* ── Almacenamiento (componente original) ── */}
+        <div className="c12">
+          <StorageMeter />
         </div>
+
       </div>
     </div>
   )
