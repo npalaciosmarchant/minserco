@@ -208,6 +208,12 @@ function fFecha(iso: string) {
 function fCLP(n: number) {
   return n.toLocaleString("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 })
 }
+// Solo estas personas ven el gráfico de gastos del panel (Nicolas Palacios y Sergio Albornoz)
+const VEN_GASTOS = [
+  "775ac015-5cd8-4082-8ba3-3b741d8a99f7",
+  "0736e01c-cbc0-4869-b51f-0da250314d5f",
+]
+
 function saludo() {
   const h = new Date().getHours()
   if (h < 12) return "Buenos días"
@@ -248,7 +254,7 @@ export default function Dashboard() {
   }, [])
 
   const hoy = new Date().toISOString().slice(0, 10)
-  const esAdmin = user?.rol === "admin"
+  const puedeVerGastos = !!user && VEN_GASTOS.includes(user.id)
   const primerNombre = user?.nombre?.split(" ")[0] ?? "equipo"
   const fechaHoy = new Date().toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
 
@@ -354,7 +360,7 @@ export default function Dashboard() {
     { label: "Órdenes completadas", hecho: ots.filter(o => o.estado === "completada").length, total: ots.filter(o => o.estado !== "cancelada").length, tone: "tone-g" },
   ]
 
-  // Gastos (CLP) por mes — solo administradores
+  // Gastos (CLP) por mes — solo Nicolas y Sergio
   const mesesGasto = (() => {
     const out: { key: string; label: string; total: number }[] = []
     const base = new Date()
@@ -450,8 +456,8 @@ export default function Dashboard() {
           <div className="pbar"><b style={{ ["--p" as string]: cots.length > 0 ? cots.filter(c => c.estado === "aceptada").length / cots.length : 0 } as React.CSSProperties} /></div>
         </BCard>
 
-        {/* ── Gastos por mes (solo admin) + avance por módulo ── */}
-        {esAdmin && (
+        {/* ── Gastos por mes (solo Nicolas y Sergio) + avance por módulo ── */}
+        {puedeVerGastos && (
           <BCard className="c7" i={8}>
             <div className="bc-h">
               <div>
@@ -474,7 +480,7 @@ export default function Dashboard() {
           </BCard>
         )}
 
-        <BCard className={esAdmin ? "c5" : "c12"} i={9}>
+        <BCard className={puedeVerGastos ? "c5" : "c12"} i={9}>
           <div className="bc-h"><div><h3>Avance por módulo</h3><small>Lo finalizado sobre el total</small></div></div>
           <div className="stackg">
             {progreso.map(p => {
