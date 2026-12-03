@@ -10,7 +10,7 @@ import PageShell from "@/components/layout/PageShell"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Clock, Save, AlertTriangle, CalendarDays, Users, CheckCircle2, MapPin, BellRing, X, ExternalLink, Pencil, Trash2, Download } from "lucide-react"
+import { Clock, Save, AlertTriangle, CalendarDays, Users, CheckCircle2, MapPin, BellRing, X, ExternalLink, Pencil, Trash2, Download, Plus } from "lucide-react"
 
 const UBICACION_LABEL: Record<UbicacionAsistencia, string> = {
   oficina: "Oficina", terreno: "Visita a Terreno", viaje: "Viaje",
@@ -107,6 +107,17 @@ export default function AsistenciaAdminPage() {
   const [editHoraEntradaColacion, setEditHoraEntradaColacion] = useState("")
   const [editHoraSalida, setEditHoraSalida] = useState("")
   const [descargando, setDescargando] = useState(false)
+  // Agregar marcación manual (días anteriores / olvidos de marcar)
+  const [agregando, setAgregando] = useState(false)
+  const [nuevoUsuario, setNuevoUsuario] = useState("")
+  const [nuevaFecha, setNuevaFecha] = useState("")
+  const [nuevaUbicacion, setNuevaUbicacion] = useState<UbicacionAsistencia>("oficina")
+  const [nuevaEntrada, setNuevaEntrada] = useState("")
+  const [nuevaSalidaColacion, setNuevaSalidaColacion] = useState("")
+  const [nuevaEntradaColacion, setNuevaEntradaColacion] = useState("")
+  const [nuevaSalida, setNuevaSalida] = useState("")
+  const [errorNueva, setErrorNueva] = useState("")
+  const [guardandoNueva, setGuardandoNueva] = useState(false)
 
   const puedeEditar = !!user?.email && ADMINS_EDICION_ASISTENCIA.includes(user.email)
 
@@ -160,6 +171,55 @@ export default function AsistenciaAdminPage() {
     })
     cargar()
     setEditando(null)
+  }
+
+  function abrirAgregar() {
+    if (!puedeEditar) return
+    const hoyLocal = fechaHoyLocal()
+    setNuevoUsuario(filtroUsuario !== "todos" ? filtroUsuario : "")
+    setNuevaFecha(modoFiltro === "dia" && filtroFecha && filtroFecha <= hoyLocal ? filtroFecha : hoyLocal)
+    setNuevaUbicacion("oficina")
+    setNuevaEntrada("")
+    setNuevaSalidaColacion("")
+    setNuevaEntradaColacion("")
+    setNuevaSalida("")
+    setErrorNueva("")
+    setAgregando(true)
+  }
+
+  async function guardarNueva() {
+    if (!puedeEditar || guardandoNueva) return
+    const u = usuarios.getAll().find(x => x.id === nuevoUsuario)
+    if (!u) { setErrorNueva("Selecciona un usuario."); return }
+    if (!nuevaFecha) { setErrorNueva("Selecciona una fecha."); return }
+    if (nuevaFecha > fechaHoyLocal()) { setErrorNueva("La fecha no puede ser futura."); return }
+    if (!nuevaEntrada && !nuevaSalidaColacion && !nuevaEntradaColacion && !nuevaSalida) {
+      setErrorNueva("Ingresa al menos una hora."); return
+    }
+    if (asistencias.getAll().some(a => a.usuarioId === u.id && a.fecha === nuevaFecha)) {
+      setErrorNueva(`${u.nombre} ya tiene una marcación el ${nuevaFecha}. Usa el lápiz de esa fila para modificarla.`); return
+    }
+    setGuardandoNueva(true)
+    setErrorNueva("")
+    const reg: Omit<Asistencia, "id" | "creadoEn"> = {
+      usuarioId: u.id,
+      usuarioNombre: u.nombre,
+      fecha: nuevaFecha,
+      tarde: nuevaEntrada ? nuevaEntrada > horaIngreso : false,
+    }
+    if (nuevaEntrada) { reg.horaEntrada = nuevaEntrada; reg.ubicacionEntrada = nuevaUbicacion }
+    if (nuevaSalidaColacion) { reg.horaSalidaColacion = nuevaSalidaColacion; reg.ubicacionSalidaColacion = nuevaUbicacion }
+    if (nuevaEntradaColacion) { reg.horaEntradaColacion = nuevaEntradaColacion; reg.ubicacionEntradaColacion = nuevaUbicacion }
+    if (nuevaSalida) { reg.horaSalida = nuevaSalida; reg.ubicacionSalida = nuevaUbicacion }
+    const { ok } = await asistencias.addAsync(reg)
+    setGuardandoNueva(false)
+    if (!ok) { setErrorNueva("No se pudo guardar en el servidor. Revisa tu conexión e inténtalo de nuevo."); return }
+    cargar()
+    // Mostrar el día recién agregado
+    setModoFiltro("dia")
+    setFiltroFecha(nuevaFecha)
+    setFiltroUsuario("todos")
+    setAgregando(false)
   }
 
   function eliminarRegistro(a: Asistencia) {
@@ -482,6 +542,15 @@ export default function AsistenciaAdminPage() {
               </SelectContent>
             </Select>
           </div>
+          {puedeEditar && (
+            <button
+              onClick={abrirAgregar}
+              className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-semibold"
+              style={{ background: "var(--ds-surface)", color: "#1a3673", border: "1px solid #1a3673" }}
+            >
+              <Plus size={13} /> Agregar marcación
+            </button>
+          )}
           <button
             onClick={descargarBitacora}
             disabled={descargando || filtrada.length === 0}
@@ -688,6 +757,94 @@ export default function AsistenciaAdminPage() {
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Modal: agregar marcación manual (solo Nicolas/Sergio) ── */}
+      <Dialog open={agregando} onOpenChange={o => !o && !guardandoNueva && setAgregando(false)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Plus size={15} style={{ color: "#0369A1" }} />
+              Agregar marcación
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-[12px]" style={{ color: "var(--ds-fg-subtle)" }}>
+              Para registrar un día en que no se marcó. Deja vacías las horas que no apliquen. Queda sin GPS.
+            </p>
+            <div className="space-y-1">
+              <label className="text-[12px] font-medium" style={{ color: "var(--ds-fg-muted)" }}>Usuario</label>
+              <Select
+                value={nuevoUsuario}
+                onValueChange={v => setNuevoUsuario(v ?? "")}
+                items={Object.fromEntries(usuariosList.map(u => [u.id, u.nombre]))}
+              >
+                <SelectTrigger className="h-9 w-full"><SelectValue placeholder="Selecciona un usuario" /></SelectTrigger>
+                <SelectContent>
+                  {usuariosList.map(u => <SelectItem key={u.id} value={u.id}>{u.nombre}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[12px] font-medium" style={{ color: "var(--ds-fg-muted)" }}>Fecha</label>
+                <input
+                  type="date"
+                  value={nuevaFecha}
+                  max={fechaHoyLocal()}
+                  onChange={e => setNuevaFecha(e.target.value)}
+                  className="h-9 px-3 rounded-lg text-[13px] border w-full"
+                  style={{ border: "1px solid var(--ds-border)", color: "var(--ds-fg)", background: "var(--ds-surface)", fontFamily: "Fira Code, monospace" }}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[12px] font-medium" style={{ color: "var(--ds-fg-muted)" }}>Ubicación</label>
+                <Select
+                  value={nuevaUbicacion}
+                  onValueChange={v => setNuevaUbicacion((v ?? "oficina") as UbicacionAsistencia)}
+                  items={UBICACION_LABEL}
+                >
+                  <SelectTrigger className="h-9 w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(UBICACION_LABEL) as UbicacionAsistencia[]).map(k => (
+                      <SelectItem key={k} value={k}>{UBICACION_LABEL[k]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {([
+                ["Hora entrada", nuevaEntrada, setNuevaEntrada],
+                ["Hora salida colación", nuevaSalidaColacion, setNuevaSalidaColacion],
+                ["Hora regreso colación", nuevaEntradaColacion, setNuevaEntradaColacion],
+                ["Hora salida", nuevaSalida, setNuevaSalida],
+              ] as const).map(([label, val, set]) => (
+                <div key={label} className="space-y-1">
+                  <label className="text-[12px] font-medium" style={{ color: "var(--ds-fg-muted)" }}>{label}</label>
+                  <input
+                    type="time"
+                    value={val}
+                    onChange={e => set(e.target.value)}
+                    className="h-9 px-3 rounded-lg text-[13px] border w-full"
+                    style={{ border: "1px solid var(--ds-border)", color: "var(--ds-fg)", background: "var(--ds-surface)", fontFamily: "Fira Code, monospace" }}
+                  />
+                </div>
+              ))}
+            </div>
+            {errorNueva && (
+              <div className="text-[12px] font-medium px-3 py-2 rounded-lg" style={{ background: "#FEF2F2", color: "#991B1B" }}>
+                {errorNueva}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button onClick={() => setAgregando(false)} disabled={guardandoNueva} className="h-8 px-3" style={{ background: "var(--ds-surface)", color: "var(--ds-fg)", border: "1px solid var(--ds-border)" }}>
+                Cancelar
+              </Button>
+              <Button onClick={guardarNueva} disabled={guardandoNueva} className="h-8 px-3">
+                <Save size={13} /> {guardandoNueva ? "Guardando..." : "Guardar"}
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
 
