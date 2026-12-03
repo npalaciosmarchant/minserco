@@ -70,6 +70,12 @@ function formatoMinutos(min: number): string {
   return `${m}min`
 }
 
+// YYYY-MM-DD -> DD-MM-YYYY (solo para mostrar)
+function fmtFecha(f?: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(f ?? "")
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : (f ?? "")
+}
+
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
 function nombreMes(ym: string): string {
   const [y, m] = ym.split("-").map(Number)
@@ -197,7 +203,7 @@ export default function AsistenciaAdminPage() {
       setErrorNueva("Ingresa al menos una hora."); return
     }
     if (asistencias.getAll().some(a => a.usuarioId === u.id && a.fecha === nuevaFecha)) {
-      setErrorNueva(`${u.nombre} ya tiene una marcación el ${nuevaFecha}. Usa el lápiz de esa fila para modificarla.`); return
+      setErrorNueva(`${u.nombre} ya tiene una marcación el ${fmtFecha(nuevaFecha)}. Usa el lápiz de esa fila para modificarla.`); return
     }
     setGuardandoNueva(true)
     setErrorNueva("")
@@ -224,7 +230,7 @@ export default function AsistenciaAdminPage() {
 
   function eliminarRegistro(a: Asistencia) {
     if (!puedeEditar) return
-    if (!confirm(`¿Eliminar la marcación de ${a.usuarioNombre} del ${a.fecha}? Esta acción no se puede deshacer.`)) return
+    if (!confirm(`¿Eliminar la marcación de ${a.usuarioNombre} del ${fmtFecha(a.fecha)}? Esta acción no se puede deshacer.`)) return
     asistencias.delete(a.id)
     cargar()
   }
@@ -587,7 +593,7 @@ export default function AsistenciaAdminPage() {
                   {filtrada.map(a => (
                     <tr key={a.id} style={{ borderBottom: "1px solid rgba(0,0,0,0.04)" }}>
                       <td className="py-2.5 px-4 font-medium" style={{ color: "var(--ds-fg)" }}>{a.usuarioNombre}</td>
-                      <td className="py-2.5 px-4" style={{ color: "var(--ds-fg-subtle)", fontFamily: "Fira Code, monospace" }}>{a.fecha}</td>
+                      <td className="py-2.5 px-4" style={{ color: "var(--ds-fg-subtle)", fontFamily: "Fira Code, monospace" }}>{fmtFecha(a.fecha)}</td>
                       <td className="py-2.5 px-4" style={{ color: "var(--ds-fg-subtle)" }}>
                         {a.horaEntrada ? (
                           <span className="inline-flex items-center gap-1.5">
@@ -854,7 +860,7 @@ export default function AsistenciaAdminPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Pencil size={15} style={{ color: "#0369A1" }} />
-              {editando?.usuarioNombre} · {editando?.fecha}
+              {editando?.usuarioNombre} · {fmtFecha(editando?.fecha)}
             </DialogTitle>
           </DialogHeader>
           {editando && (
